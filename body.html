@@ -332,7 +332,7 @@ const P_DEF = [
     ['gear','Under layer','uSleeve','Sleeve length (1 = wrist)',0,1.6,.01,1],
     ['gear','Over layer','wFit','Looseness ×',0,4,.01,1.12],
     ['gear','Over layer','wHang','Hang (hug → fall → flare)',0,3,.01,1],
-    ['gear','Over layer','wHem','Hem drop (− = cropped)',-0.3,1.4,.005,.06],
+    ['gear','Over layer','wHem','Hem drop (− = cropped)',-2.5,1.4,.005,.06],
     ['gear','Over layer','wRake','Hem rake (longer back)',0,1,.005,0],
     ['gear','Over layer','wShoulder','Shoulder width ×',0,4,.01,1.05],
     ['gear','Over layer','wDrop','Dropped shoulder',0,2,.01,.3],
@@ -345,9 +345,11 @@ const P_DEF = [
     ['gear','Over layer','wCollarW','Collar width ×',0,3,.01,1],
     ['gear','Trousers','wPantBulk','Thigh bagginess ×',0,4,.01,1.2],
     ['gear','Trousers','wPantTaper','Lower leg taper ×',0,3,.01,.85],
+    ['gear','Trousers','wPantRise','Waist rise (low → high)',0,1.5,.01,.55],
+    ['gear','Trousers','wPantTopTaper','Waist taper ×',0,2.5,.01,1],
     ['gear','Trousers','wPantCuff','Ankle bunch + gather',0,2,.01,.6],
     ['gear','Trousers','wCrotch','Drop crotch',0,1.2,.01,0],
-    ['gear','Trousers','wPantLen','Leg length',0,1,.01,1],
+    ['gear','Trousers','wPantLen','Leg length (0 = no legs)',0,1.6,.01,1],
     ['gear','Backpack','wPackSize','Pack size ×',0,4,.01,1],
     ['look','Build','sides','Limb sides',3,32,1,6],
     ['look','Build','limbRings','Rings per limb',1,16,1,3],
@@ -952,17 +954,20 @@ function buildBody() {
         return [ra * polyK, rb * polyK];
     };
     // trousers seat: waist → pelvis, and with Drop crotch it hangs on down between the legs
-    const seatK = 1 + (pantK - 1) * .35, seatP = Math.max(.003, S.hipW * .04), ddW = -cum[1] * .55;
+    const seatK = 1 + (pantK - 1) * .35, seatP = Math.max(.003, S.hipW * .04), ddW = -cum[1] * clamp(num0(S.wPantRise, .55), 0, 1.5), pantTopK = clamp(num0(S.wPantTopTaper, 1), 0, 2.5);
     const ddCrotch = ddBot + Math.max(0, num0(S.wCrotch, 0)) * tL * .9;
     const seatAt = dd => {
         if (!PANTS || dd < ddW - 1e-6 || dd > ddCrotch + 1e-6) return null;
         const st = station(dd);
-        if (dd <= ddBot) return [st.torso.ra * seatK + seatP, st.torso.rb * seatK + seatP];
+        if (dd <= ddBot) {
+            const f = clamp((dd - ddW) / Math.max(1e-6, ddBot - ddW), 0, 1), topK = 1 + (pantTopK - 1) * (1 - f);
+            return [Math.max(st.torso.ra + gap, st.torso.ra * seatK * topK + seatP), Math.max(st.torso.rb + gap, st.torso.rb * seatK * topK + seatP)];
+        }
         const [la, lb] = legsFit(st), f = (dd - ddBot) / Math.max(1e-6, ddCrotch - ddBot);
         return [la * (1 - .25 * f * f), lb * (1 - .25 * f * f)];
     };
     if (PANTS) {
-        const dds = [ddW, 0, ddBot]; const nC = Math.ceil((ddCrotch - ddBot) / .04); for (let i = 1; i <= nC; i++) dds.push(ddBot + (ddCrotch - ddBot) * i / nC);
+        const dds = [...new Set([ddW, 0, ddBot])]; const nC = Math.ceil((ddCrotch - ddBot) / .04); for (let i = 1; i <= nC; i++) dds.push(ddBot + (ddCrotch - ddBot) * i / nC);
         const rings = dds.map(dd => { const st = station(dd), r = seatAt(dd); return { c: st.c, a: X, b: st.b, ra: r[0], rb: r[1] }; }).reverse();
         loft(rings, tSides, cPants, 'wear:seat', true, false);
         if (!TOP) { const w = rings[rings.length - 1], w2 = { ...w, c: add(w.c, mul(d0, -.012)) }; loft([padRing(w2, .0025), padRing(w, .0025)], tSides, shade(cPants, .8), 'wear:seat', false, false); }   // waistband
@@ -976,7 +981,7 @@ function buildBody() {
     };
     // the two tops: under (tee / long sleeve / hoodie) and over (hoodie / shell), each draped on what is under it
     const LAYERS = [];
-    const hemOf = v => Math.max(-cum[1] * .92, v);
+    const hemOf = v => clamp(v, -cum[3] + .012, 1.4); // negative values crop the top upward as far as the shoulder line
     const specs = [];
     if (UNDER) specs.push({ style: UNDER, col: cUnder, fit: num0(S.uFit, 1.03), hang: num0(S.uHang, .4), hem: hemOf(num0(S.uHem, .08)), rake: 0, shoulder: 1 });
     if (OVER) specs.push({ style: OVER, col: cTop, fit: num0(S.wFit, 1.12), hang: num0(S.wHang, 1), hem: hemOf(num0(S.wHem, .06)), rake: num0(S.wRake, 0), shoulder: num0(S.wShoulder, 1.05) });
@@ -1145,9 +1150,11 @@ function buildBody() {
     // trouser legs: baggy thigh, tapered shin, ankle bunching + gather
     if (PANTS) for (const sideName of ['R', 'L']) {
         const { h, k, an } = RIG.leg[sideName], t = nrm(sub(k, h)), sD = nrm(sub(an, k)), tLen = len(sub(k, h)), sLen = len(sub(an, k));
-        const cut = Math.max(.05, num0(S.wPantLen, 1)) * (tLen + sLen), q0 = add(h, mul(t, -S.thighW * .3)), q1 = add(k, mul(t, S.kneeW * .3)), LT = len(sub(q1, q0));
+        const cut = clamp(num0(S.wPantLen, 1), 0, 1.6) * (tLen + sLen), q0 = add(h, mul(t, -S.thighW * .3)), q1 = add(k, mul(t, S.kneeW * .3)), LT = len(sub(q1, q0));
         const tT = cut >= tLen ? 1 : (cut + S.thighW * .3) / LT, cuffG = Math.max(0, num0(S.wPantCuff, .6));
-        const th = tube(q0, q1, S.thighW, S.kneeW, 0, tT, { k: pantK, pad: padL, hang: 0, col: cPants, part: 'wear:pants', gather: cut < tLen ? cuffG * .6 : 0 });
+        if (cut > .002) {
+            const th = tube(q0, q1, S.thighW, S.kneeW, 0, tT, { k: pantK, pad: padL, hang: 0, col: cPants, part: 'wear:pants', gather: cut < tLen ? cuffG * .6 : 0 });
+        }
         if (cut > tLen + .005) tube(k, an, S.kneeW, S.ankleW, -S.kneeW * .6 / sLen, Math.min(1.02, (cut - tLen) / sLen), { kAt: tt => Math.max(1, pantK * (1 + (pantTaper - 1) * tt)), pad: padL, hang: 0,
             carry: null, bunch: cuffG * .9, gather: cuffG > 0 ? Math.min(1, cuffG * .8) : 0, col: cPants, part: 'wear:pants' });
     }
@@ -1739,12 +1746,4 @@ function depthSkin() {
         }
     }
     const nV = PT.length, disp = new Float32Array(nV), U = new Float32Array(nV * 3), has = new Uint8Array(nV);
-    for (let id = 0; id < nV; id++) {
-        const nl = Math.hypot(N[id * 3], N[id * 3 + 1], N[id * 3 + 2]) || 1, nx = N[id * 3] / nl, ny = N[id * 3 + 1] / nl, nz = N[id * 3 + 2] / nl;
-        U[id * 3] = nx; U[id * 3 + 1] = ny; U[id * 3 + 2] = nz;
-        const loc = skinLoc(ctx, PT[id], P[id * 3], P[id * 3 + 1]); if (!loc) continue;
-        const dt = detailAt(C, loc[0], loc[1]); if (dt === null) continue;
-        const wgt = nz >= 0 ? .25 + .75 * nz : S.skinBack * (.25 + .75 * -nz);
-        disp[id] = Math.min(S.skinPush, .12) * clamp(dt / C.range * 4, -2, 2) * wgt; has[id] = 1;
-    }
-    // smooth 
+    for (let id = 0; id < nV
