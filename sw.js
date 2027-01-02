@@ -1,7 +1,7 @@
 // Backcountry, kept on the phone so it opens like an app and works with no signal.
 // Pages: newest version when you are online, the kept one when you are not. three.js and pictures: kept, they do not change.
 // Your jumps, crew and mountains are NOT in here. They are saved separately and nothing in this file touches them.
-const VERSION = 'backcountry-v71';
+const VERSION = 'backcountry-v77';
 const CORE = ['./', 'index.html', 'body.html', 'terra.html', 'three.min.js', 'manifest.json', 'icon.png', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 const PAGE = /(\/|\.html|manifest\.json)$/;
 
